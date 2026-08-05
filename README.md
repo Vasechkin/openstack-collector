@@ -8,7 +8,7 @@ Read-only коллектор собирает сведения о физичес
 - `config/hosts.csv` — серверы, роли и соответствие именам ресурсов Teleport;
 - `config/commands.json` — только команды чтения, профили и правила раскрытия VM.
 
-В Git разрешены только обезличенные конфигурационные примеры с окончанием `.exampl`. Рабочие конфигурации и каталог результатов игнорируются и дополнительно блокируются pre-commit-проверкой.
+В поставку входят только обезличенные конфигурационные примеры с окончанием `.exampl`. Рабочие конфигурации и результаты сборов в неё не включаются.
 
 ## Требования
 
@@ -131,50 +131,3 @@ Network-профиль:
 - network namespaces на уровне `full`.
 
 Команды редактируются только в локальном `config/commands.json`. Коллектор отклоняет известные команды изменения состояния: перезагрузку, удаление, запуск/остановку VM, изменение systemd и OpenStack server actions.
-
-## Защита Git
-
-После `git init` включите проектный hook:
-
-```bash
-git config core.hooksPath .githooks
-python3 tools/check_repository_safety.py
-```
-
-Защита состоит из трёх уровней:
-
-1. `.gitignore` исключает рабочие конфигурации, ключи и результаты;
-2. pre-commit отклоняет runtime-файлы и собранные данные;
-3. GitHub Actions повторяет проверку и тесты.
-
-Перед каждым push проверяйте:
-
-```bash
-git status --short
-git ls-files
-python3 tools/check_repository_safety.py
-python3 -m unittest discover -s tests -v
-```
-
-Не используйте `git add -f`. Если реальные данные когда-либо попали в коммит, их необходимо удалить из истории, а раскрытые учётные данные заменить.
-
-## Создание приватного репозитория GitHub
-
-```bash
-cd /Users/podmarev/work/openstack-collector
-
-git init
-git branch -M main
-git config core.hooksPath .githooks
-
-git add .
-python3 tools/check_repository_safety.py
-git status --short
-git commit -m "Initial safe OpenStack collector"
-
-gh repo create openstack-collector \
-  --private \
-  --source=. \
-  --remote=origin \
-  --push
-```
