@@ -1,0 +1,333 @@
+{
+  "common": [
+    {
+      "name": "hostname",
+      "command": "hostname -f",
+      "level": "core"
+    },
+    {
+      "name": "operating_system",
+      "command": "cat /etc/os-release",
+      "level": "core"
+    },
+    {
+      "name": "kernel",
+      "command": "uname -a",
+      "level": "core"
+    },
+    {
+      "name": "boot_time",
+      "command": "uptime -s",
+      "level": "core"
+    },
+    {
+      "name": "cpu",
+      "command": "lscpu -J",
+      "parser": "json",
+      "level": "core"
+    },
+    {
+      "name": "memory",
+      "command": "free -b",
+      "level": "core"
+    },
+    {
+      "name": "block_devices",
+      "command": "lsblk -J -O",
+      "parser": "json",
+      "level": "core"
+    },
+    {
+      "name": "ip_addresses",
+      "command": "ip -j address show",
+      "parser": "json",
+      "entity": "host_interfaces",
+      "level": "core"
+    },
+    {
+      "name": "ip_links",
+      "command": "ip -d -j link show",
+      "parser": "json",
+      "level": "core"
+    },
+    {
+      "name": "routes",
+      "command": "ip -j route show table all",
+      "parser": "json",
+      "entity": "host_routes",
+      "level": "core"
+    },
+    {
+      "name": "failed_services",
+      "command": "systemctl --failed --no-pager --no-legend",
+      "optional": true,
+      "level": "core"
+    },
+    {
+      "name": "time_sync",
+      "command": "timedatectl show",
+      "optional": true,
+      "level": "full"
+    },
+    {
+      "name": "recent_warnings",
+      "command": "sudo -n journalctl -p warning..alert -n 200 --no-pager",
+      "optional": true,
+      "level": "full"
+    },
+    {
+      "name": "package_history",
+      "command": "sudo -n dnf history list",
+      "optional": true,
+      "level": "full"
+    }
+  ],
+  "profiles": {
+    "linux_base": {
+      "commands": [
+        {
+          "name": "networkmanager_connections",
+          "command": "nmcli -t -f NAME,UUID,TYPE,DEVICE connection show",
+          "optional": true,
+          "level": "full"
+        }
+      ]
+    },
+    "openstack_compute": {
+      "extends": [
+        "linux_base"
+      ],
+      "commands": [
+        {
+          "name": "libvirt_node",
+          "command": "sudo -n virsh nodeinfo",
+          "level": "core"
+        },
+        {
+          "name": "libvirt_vm_ids",
+          "command": "sudo -n virsh list --all --uuid",
+          "parser": "lines",
+          "entity": "libvirt_virtual_machine_ids",
+          "level": "core",
+          "expand": [
+            {
+              "name": "dominfo",
+              "command": "sudo -n virsh dominfo {id}",
+              "parser": "text"
+            },
+            {
+              "name": "interfaces",
+              "command": "sudo -n virsh domiflist {id}",
+              "parser": "text"
+            },
+            {
+              "name": "block_devices",
+              "command": "sudo -n virsh domblklist {id} --details",
+              "parser": "text"
+            }
+          ]
+        },
+        {
+          "name": "libvirt_networks",
+          "command": "sudo -n virsh net-list --all",
+          "level": "core"
+        },
+        {
+          "name": "linux_bonds",
+          "command": "for file in /proc/net/bonding/*; do [ -r \"$file\" ] || continue; echo \"===== $file =====\"; cat \"$file\"; done",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_topology",
+          "command": "sudo -n ovs-vsctl show",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_bonds",
+          "command": "sudo -n ovs-appctl bond/show",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_lacp",
+          "command": "sudo -n ovs-appctl lacp/show",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "libvirt_vm_statistics",
+          "command": "sudo -n virsh list --all --uuid",
+          "parser": "lines",
+          "optional": true,
+          "level": "full",
+          "expand": [
+            {
+              "name": "domstats",
+              "command": "sudo -n virsh domstats {id}",
+              "parser": "text",
+              "optional": true
+            }
+          ]
+        }
+      ]
+    },
+    "openstack_control": {
+      "extends": [
+        "linux_base"
+      ],
+      "commands": [
+        {
+          "name": "openstack_servers",
+          "command": "openstack server list --all-projects --long -f json",
+          "parser": "json",
+          "entity": "openstack_virtual_machines",
+          "level": "core",
+          "expand": [
+            {
+              "name": "server_show",
+              "command": "openstack server show {id} -f json",
+              "parser": "json"
+            },
+            {
+              "name": "server_ports",
+              "command": "openstack port list --server {id} -f json",
+              "parser": "json",
+              "optional": true
+            },
+            {
+              "name": "server_volumes",
+              "command": "openstack volume list --server {id} -f json",
+              "parser": "json",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "name": "openstack_hypervisors",
+          "command": "openstack hypervisor list --long -f json",
+          "parser": "json",
+          "entity": "openstack_hypervisors",
+          "level": "core"
+        },
+        {
+          "name": "openstack_services",
+          "command": "openstack service list -f json",
+          "parser": "json",
+          "entity": "openstack_services",
+          "level": "core"
+        },
+        {
+          "name": "openstack_compute_services",
+          "command": "openstack compute service list -f json",
+          "parser": "json",
+          "entity": "openstack_compute_services",
+          "level": "core"
+        },
+        {
+          "name": "openstack_projects",
+          "command": "openstack project list -f json",
+          "parser": "json",
+          "entity": "openstack_projects",
+          "level": "full"
+        },
+        {
+          "name": "openstack_aggregates",
+          "command": "openstack aggregate list -f json",
+          "parser": "json",
+          "entity": "openstack_aggregates",
+          "level": "full"
+        },
+        {
+          "name": "openstack_networks",
+          "command": "openstack network list -f json",
+          "parser": "json",
+          "entity": "openstack_networks",
+          "level": "full"
+        },
+        {
+          "name": "openstack_subnets",
+          "command": "openstack subnet list -f json",
+          "parser": "json",
+          "entity": "openstack_subnets",
+          "level": "full"
+        },
+        {
+          "name": "openstack_routers",
+          "command": "openstack router list -f json",
+          "parser": "json",
+          "entity": "openstack_routers",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_floating_ips",
+          "command": "openstack floating ip list -f json",
+          "parser": "json",
+          "entity": "openstack_floating_ips",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_volumes",
+          "command": "openstack volume list --all-projects -f json",
+          "parser": "json",
+          "entity": "openstack_volumes",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_images",
+          "command": "openstack image list -f json",
+          "parser": "json",
+          "entity": "openstack_images",
+          "level": "full"
+        }
+      ]
+    },
+    "openstack_network": {
+      "extends": [
+        "linux_base"
+      ],
+      "commands": [
+        {
+          "name": "linux_bonds",
+          "command": "for file in /proc/net/bonding/*; do [ -r \"$file\" ] || continue; echo \"===== $file =====\"; cat \"$file\"; done",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_topology",
+          "command": "sudo -n ovs-vsctl show",
+          "level": "core"
+        },
+        {
+          "name": "ovs_ports",
+          "command": "sudo -n ovs-vsctl --format=json list Interface",
+          "parser": "json",
+          "entity": "ovs_interfaces",
+          "level": "core"
+        },
+        {
+          "name": "ovs_bonds",
+          "command": "sudo -n ovs-appctl bond/show",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_lacp",
+          "command": "sudo -n ovs-appctl lacp/show",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "network_namespaces",
+          "command": "sudo -n ip netns list",
+          "optional": true,
+          "level": "full"
+        }
+      ]
+    }
+  }
+}

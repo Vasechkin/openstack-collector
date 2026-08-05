@@ -1,0 +1,29 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime configuration. Never commit real infrastructure data.
+config/sites.csv
+config/hosts.csv
+config/commands.json
+*.local
+*.env
+.env*
+
+# Credentials and certificates.
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Collected evidence contains infrastructure and virtual-machine data.
+openstack-collection/
+collected-data/
+raw-output/
+*.log
+
+# Only sanitized configuration examples are distributable.
+!*.exampl

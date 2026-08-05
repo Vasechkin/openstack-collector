@@ -1,0 +1,4 @@
+site,host,role,profile,enabled,resource
+SITE-A,control-01.example.invalid,control,openstack_control,true,
+SITE-A,compute-01.example.invalid,compute,openstack_compute,true,teleport-resource-01.example.invalid
+SITE-B,network-01.example.invalid,network,openstack_network,true,
