@@ -113,17 +113,32 @@
             {
               "name": "dominfo",
               "command": "sudo -n virsh dominfo {id}",
-              "parser": "text"
+              "parser": "text",
+              "optional": true
             },
             {
               "name": "interfaces",
               "command": "sudo -n virsh domiflist {id}",
-              "parser": "text"
+              "parser": "text",
+              "optional": true
+            },
+            {
+              "name": "domain_xml",
+              "command": "sudo -n virsh dumpxml {id}",
+              "parser": "text",
+              "optional": true
+            },
+            {
+              "name": "interface_addresses",
+              "command": "sudo -n virsh domifaddr {id} --source agent",
+              "parser": "text",
+              "optional": true
             },
             {
               "name": "block_devices",
               "command": "sudo -n virsh domblklist {id} --details",
-              "parser": "text"
+              "parser": "text",
+              "optional": true
             }
           ]
         },
@@ -140,19 +155,35 @@
         },
         {
           "name": "ovs_topology",
-          "command": "sudo -n ovs-vsctl show",
+          "command": "if command -v ovs-vsctl >/dev/null 2>&1; then sudo -n ovs-vsctl show; else sudo -n docker exec openvswitch_db ovs-vsctl show; fi",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_interfaces",
+          "command": "if command -v ovs-vsctl >/dev/null 2>&1; then sudo -n ovs-vsctl --format=json --columns=_uuid,name,external_ids,ofport,type,options list Interface; else sudo -n docker exec openvswitch_db ovs-vsctl --format=json --columns=_uuid,name,external_ids,ofport,type,options list Interface; fi",
+          "parser": "json",
+          "entity": "ovs_interfaces",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "ovs_ports",
+          "command": "if command -v ovs-vsctl >/dev/null 2>&1; then sudo -n ovs-vsctl --format=json --columns=_uuid,name,interfaces,tag,trunks,vlan_mode list Port; else sudo -n docker exec openvswitch_db ovs-vsctl --format=json --columns=_uuid,name,interfaces,tag,trunks,vlan_mode list Port; fi",
+          "parser": "json",
+          "entity": "ovs_ports",
           "optional": true,
           "level": "core"
         },
         {
           "name": "ovs_bonds",
-          "command": "sudo -n ovs-appctl bond/show",
+          "command": "if command -v ovs-appctl >/dev/null 2>&1; then sudo -n ovs-appctl bond/show; else sudo -n docker exec openvswitch_vswitchd ovs-appctl bond/show; fi",
           "optional": true,
           "level": "core"
         },
         {
           "name": "ovs_lacp",
-          "command": "sudo -n ovs-appctl lacp/show",
+          "command": "if command -v ovs-appctl >/dev/null 2>&1; then sudo -n ovs-appctl lacp/show; else sudo -n docker exec openvswitch_vswitchd ovs-appctl lacp/show; fi",
           "optional": true,
           "level": "core"
         },
@@ -233,6 +264,13 @@
           "level": "full"
         },
         {
+          "name": "openstack_ports",
+          "command": "openstack port list --long -f json",
+          "parser": "json",
+          "entity": "openstack_ports",
+          "level": "core"
+        },
+        {
           "name": "openstack_aggregates",
           "command": "openstack aggregate list -f json",
           "parser": "json",
@@ -244,13 +282,45 @@
           "command": "openstack network list -f json",
           "parser": "json",
           "entity": "openstack_networks",
-          "level": "full"
+          "level": "core"
         },
         {
           "name": "openstack_subnets",
           "command": "openstack subnet list -f json",
           "parser": "json",
           "entity": "openstack_subnets",
+          "level": "core"
+        },
+        {
+          "name": "openstack_security_groups",
+          "command": "openstack security group list -f json",
+          "parser": "json",
+          "entity": "openstack_security_groups",
+          "optional": true,
+          "level": "core",
+          "expand": [
+            {
+              "name": "rules",
+              "command": "openstack security group rule list {id} -f json",
+              "parser": "json",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "name": "openstack_server_groups",
+          "command": "openstack server group list -f json",
+          "parser": "json",
+          "entity": "openstack_server_groups",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_flavors",
+          "command": "openstack flavor list --long -f json",
+          "parser": "json",
+          "entity": "openstack_flavors",
+          "optional": true,
           "level": "full"
         },
         {
@@ -286,6 +356,113 @@
         }
       ]
     },
+    "openstack_kolla_control": {
+      "extends": [
+        "openstack_compute"
+      ],
+      "commands": [
+        {
+          "name": "openstack_servers",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack server list --all-projects --long -f json'",
+          "parser": "json",
+          "entity": "openstack_virtual_machines",
+          "level": "core"
+        },
+        {
+          "name": "openstack_projects",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack project list -f json'",
+          "parser": "json",
+          "entity": "openstack_projects",
+          "level": "core"
+        },
+        {
+          "name": "openstack_ports",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/python3 -c \"import json,openstack; connection=openstack.connect(); print(json.dumps([dict(id=port.id,name=port.name,network_id=port.network_id,device_id=port.device_id,mac_address=port.mac_address,fixed_ips=port.fixed_ips,security_groups=port.security_group_ids,status=port.status) for port in connection.network.ports()]))\"'",
+          "parser": "json",
+          "entity": "openstack_ports",
+          "level": "core"
+        },
+        {
+          "name": "openstack_networks",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack network list -f json'",
+          "parser": "json",
+          "entity": "openstack_networks",
+          "level": "core"
+        },
+        {
+          "name": "openstack_subnets",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack subnet list -f json'",
+          "parser": "json",
+          "entity": "openstack_subnets",
+          "level": "core"
+        },
+        {
+          "name": "openstack_routers",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack router list -f json'",
+          "parser": "json",
+          "entity": "openstack_routers",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "openstack_security_groups",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack security group list -f json'",
+          "parser": "json",
+          "entity": "openstack_security_groups",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "openstack_security_group_rules",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack security group rule list -f json'",
+          "parser": "json",
+          "entity": "openstack_security_group_rules",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "openstack_floating_ips",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack floating ip list -f json'",
+          "parser": "json",
+          "entity": "openstack_floating_ips",
+          "optional": true,
+          "level": "core"
+        },
+        {
+          "name": "openstack_hypervisors",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack hypervisor list --long -f json'",
+          "parser": "json",
+          "entity": "openstack_hypervisors",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_compute_services",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack compute service list -f json'",
+          "parser": "json",
+          "entity": "openstack_compute_services",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_volumes",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack volume list --all-projects -f json'",
+          "parser": "json",
+          "entity": "openstack_volumes",
+          "optional": true,
+          "level": "full"
+        },
+        {
+          "name": "openstack_images",
+          "command": "sudo -n sh -c '. /etc/kolla/admin-openrc.sh >/dev/null 2>&1 && /opt/kolla/bin/openstack image list -f json'",
+          "parser": "json",
+          "entity": "openstack_images",
+          "optional": true,
+          "level": "full"
+        }
+      ]
+    },
+
     "openstack_network": {
       "extends": [
         "linux_base"

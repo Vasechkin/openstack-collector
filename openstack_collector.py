@@ -16,15 +16,27 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from secure_output import (
+    SecurityPolicy,
+    encrypt_run_directory,
+    load_security_policy,
+    private_directory,
+    redact_text,
+    secure_text_writer,
+)
+from vm_topology import build_vm_topology, render_drawio
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PRINT_LOCK = threading.Lock()
+SECURITY_POLICY: Optional[SecurityPolicy] = None
 SAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]+")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 PLACEHOLDER = re.compile(r"(^<.*>$|CHANGE_ME|EXAMPLE|\.invalid$)", re.I)
@@ -81,23 +93,17 @@ def safe_name(value: str) -> str:
 
 
 def secure_directory(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=False, mode=0o700)
-    path.chmod(0o700)
+    private_directory(path, exist_ok=False)
+
+
+def protect(content: str) -> str:
+    enabled = SECURITY_POLICY.redact_secrets if SECURITY_POLICY else True
+    return redact_text(content, enabled)
 
 
 def write_secure(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.parent.chmod(0o700)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    descriptor = os.open(path, flags, 0o600)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(content)
-    finally:
-        try:
-            os.chmod(path, 0o600)
-        except FileNotFoundError:
-            pass
+    with secure_text_writer(path) as handle:
+        handle.write(protect(content))
 
 
 def load_sites(path: Path) -> dict[str, Site]:
@@ -208,7 +214,7 @@ def selected_commands(data: dict[str, Any], profile: str, level: str) -> list[di
 
 
 def tsh_prefix(site: Site) -> list[str]:
-    args = ["tsh"]
+    args = ["tsh", "--add-keys-to-agent=no"]
     if site.insecure:
         args.append("--insecure")
     if site.proxy:
@@ -220,6 +226,8 @@ def tsh_prefix(site: Site) -> list[str]:
 
 def run_process(args: list[str], timeout: int) -> tuple[int, str, str, float, bool]:
     started = time.monotonic()
+    environment = {**os.environ, "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8"}
+    environment.pop("SSH_AUTH_SOCK", None)
     try:
         process = subprocess.run(
             args,
@@ -230,7 +238,7 @@ def run_process(args: list[str], timeout: int) -> tuple[int, str, str, float, bo
             errors="replace",
             timeout=timeout,
             check=False,
-            env={**os.environ, "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8"},
+            env=environment,
         )
         return process.returncode, process.stdout, process.stderr, time.monotonic() - started, False
     except subprocess.TimeoutExpired as exc:
@@ -350,6 +358,7 @@ def collect_host(
         content = stdout
         if stderr:
             content += ("\n" if content and not content.endswith("\n") else "") + "--- STDERR ---\n" + stderr
+        content = protect(content)
         write_secure(output_path, content)
         parsed: Any = None
         parse_error = ""
@@ -395,6 +404,7 @@ def collect_host(
                         exp_content += ("\n" if exp_content and not exp_content.endswith("\n") else "") + "--- STDERR ---\n" + exp_stderr
                     exp_dir = raw_dir / f"{index:02d}-{safe_name(name)}-details"
                     exp_path = exp_dir / f"{item_number:05d}-{safe_name(identifier)}-{safe_name(expanded_name)}.txt"
+                    exp_content = protect(exp_content)
                     write_secure(exp_path, exp_content)
                     exp_parsed: Any = None
                     exp_parse_error = ""
@@ -533,10 +543,13 @@ def unique_run_directory(root: Path) -> Path:
 
 
 def main() -> int:
+    global SECURITY_POLICY
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sites", type=Path, default=SCRIPT_DIR / "config/sites.csv")
     parser.add_argument("--hosts", type=Path, default=SCRIPT_DIR / "config/hosts.csv")
     parser.add_argument("--commands", type=Path, default=SCRIPT_DIR / "config/commands.json")
+    parser.add_argument("--security", type=Path, default=SCRIPT_DIR / "config/security.json")
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("validate")
     subparsers.add_parser("login")
@@ -554,6 +567,7 @@ def main() -> int:
         sites = load_sites(args.sites)
         hosts = load_hosts(args.hosts)
         command_data = load_command_document(args.commands)
+        SECURITY_POLICY = load_security_policy(args.security)
         validate_configuration(sites, hosts, command_data)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         eprint(f"ERROR: {exc}")
@@ -659,8 +673,18 @@ def main() -> int:
         "hosts": results,
     }
     inventory = create_inventory(results, generated)
+    vm_topology = build_vm_topology(results, generated)
+    inventory["virtual_machine_topology"] = {
+        "virtual_machines": len(vm_topology["virtual_machines"]),
+        "segments": len(vm_topology["segments"]),
+        "shared_segments": len(vm_topology["shared_segments"]),
+        "inventory_file": "vm-inventory.json",
+        "diagram_file": "vm-connections.drawio",
+    }
     write_secure(run_dir / "summary.json", json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
     write_secure(run_dir / "inventory.json", json.dumps(inventory, ensure_ascii=False, indent=2) + "\n")
+    write_secure(run_dir / "vm-inventory.json", json.dumps(vm_topology, ensure_ascii=False, indent=2) + "\n")
+    write_secure(run_dir / "vm-connections.drawio", render_drawio(vm_topology))
     csv_buffer = io.StringIO(newline="")
     csv_writer = csv.writer(csv_buffer)
     csv_writer.writerow(["site", "host", "role", "profile", "transport", "success", "required_errors", "optional_errors"])
@@ -672,7 +696,13 @@ def main() -> int:
             ]
         )
     write_secure(run_dir / "summary.csv", csv_buffer.getvalue())
-    print(run_dir)
+    assert SECURITY_POLICY is not None
+    try:
+        result_path = encrypt_run_directory(run_dir, SECURITY_POLICY)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError) as exc:
+        eprint(f"ERROR: results remain protected but unarchived in {run_dir}: {exc}")
+        return 5
+    print(result_path)
     print(f"Hosts: {len(results)}, hosts with errors: {summary['hosts_with_errors']}")
     return 1 if summary["hosts_with_errors"] else 0
 

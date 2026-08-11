@@ -8,6 +8,7 @@ venv/
 config/sites.csv
 config/hosts.csv
 config/commands.json
+config/security.json
 *.local
 *.env
 .env*
@@ -21,6 +22,8 @@ config/commands.json
 
 # Collected evidence contains infrastructure and virtual-machine data.
 openstack-collection/
+openstack-collection-archives/
+*.age
 collected-data/
 raw-output/
 *.log
