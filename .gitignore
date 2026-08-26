@@ -9,6 +9,8 @@ config/sites.csv
 config/hosts.csv
 config/commands.json
 config/security.json
+config/mps-sites.csv
+config/mps-hosts.csv
 *.local
 *.env
 .env*
