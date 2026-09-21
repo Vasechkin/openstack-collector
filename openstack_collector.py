@@ -271,6 +271,17 @@ def node_identity(node: dict[str, Any]) -> tuple[str, set[str]]:
     return target, candidates
 
 
+def teleport_name_variants(value: str) -> set[str]:
+    """Return exact Teleport-safe aliases for a DNS hostname."""
+    normalized = value.strip().casefold().rstrip(".")
+    if not normalized:
+        return set()
+    variants = {normalized}
+    if "." in normalized:
+        variants.add(normalized.split(".", 1)[0])
+    return variants
+
+
 def discover_teleport_targets(site: Site, hosts: list[Host]) -> dict[str, str]:
     args = tsh_prefix(site) + ["ls", "--format=json"]
     if site.cluster:
@@ -282,8 +293,17 @@ def discover_teleport_targets(site: Site, hosts: list[Host]) -> dict[str, str]:
     indexed = [node_identity(node) for node in nodes]
     result: dict[str, str] = {}
     for host in hosts:
-        lookup = (host.resource or host.host).casefold()
-        matches = sorted({identity[0] for identity in indexed if lookup in identity[1] and identity[0]})
+        lookups = teleport_name_variants(host.resource or host.host)
+        matches = sorted(
+            {
+                identity[0]
+                for identity in indexed
+                if lookups.intersection(
+                    {variant for candidate in identity[1] for variant in teleport_name_variants(candidate)}
+                )
+                and identity[0]
+            }
+        )
         if len(matches) == 1:
             result[host.host] = matches[0]
         elif not matches:

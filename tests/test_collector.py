@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import unittest
+import unittest.mock
 
 import openstack_collector as collector
 import vm_topology
@@ -56,6 +58,24 @@ class CollectorTests(unittest.TestCase):
         )
         self.assertEqual(target, "00000000-0000-4000-8000-000000000000")
         self.assertIn("node.example.invalid", candidates)
+
+    def test_teleport_target_matches_short_name_for_fqdn(self) -> None:
+        site = collector.Site("SITE-A", "teleport", "proxy", "user", "login", "", False, "", "")
+        host = collector.Host("SITE-A", "openstack-int-05.tch.ru", "compute", "profile", True, "")
+        payload = json.dumps([{ "metadata": {"name": "teleport-node", "labels": {"hostname": "openstack-int-05"}}}])
+        with unittest.mock.patch.object(collector, "run_process", return_value=(0, payload, "", 0.0, False)):
+            self.assertEqual(collector.discover_teleport_targets(site, [host]), {host.host: "teleport-node"})
+
+    def test_teleport_target_rejects_ambiguous_short_name(self) -> None:
+        site = collector.Site("SITE-A", "teleport", "proxy", "user", "login", "", False, "", "")
+        host = collector.Host("SITE-A", "openstack-int-05.tch.ru", "compute", "profile", True, "")
+        payload = json.dumps([
+            {"metadata": {"name": "teleport-node-a", "labels": {"hostname": "openstack-int-05"}}},
+            {"metadata": {"name": "teleport-node-b", "labels": {"hostname": "openstack-int-05.other"}}},
+        ])
+        with unittest.mock.patch.object(collector, "run_process", return_value=(0, payload, "", 0.0, False)):
+            with self.assertRaisesRegex(RuntimeError, "multiple Teleport resources"):
+                collector.discover_teleport_targets(site, [host])
 
     def test_libvirt_xml_is_normalized_for_vm_topology(self) -> None:
         payload = """<domain type='kvm'>
