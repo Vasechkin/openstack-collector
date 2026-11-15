@@ -1,4 +1,4 @@
-"""Normalize VM facts and render a draw.io network-attachment diagram."""
+"""Нормализовать сведения о ВМ и построить схему сетевых подключений draw.io."""
 
 from __future__ import annotations
 

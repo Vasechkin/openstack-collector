@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, configuration-driven OpenStack infrastructure collector."""
+"""Сборщик инфраструктуры OpenStack по конфигурации без изменения объектов."""
 
 from __future__ import annotations
 
@@ -272,7 +272,7 @@ def node_identity(node: dict[str, Any]) -> tuple[str, set[str]]:
 
 
 def teleport_name_variants(value: str) -> set[str]:
-    """Return exact Teleport-safe aliases for a DNS hostname."""
+    """Вернуть точные допустимые в Teleport варианты DNS-имени узла."""
     normalized = value.strip().casefold().rstrip(".")
     if not normalized:
         return set()
